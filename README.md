@@ -31,6 +31,22 @@ python CommunityBot.py --demo
 4. Double-click **Run CommunityBot.cmd** on Windows or run `python CommunityBot.py`. Enter the server ID and paste the bot token at the hidden local prompt. The bot also accepts `DISCORD_GUILD_ID` and `DISCORD_TOKEN` from the process environment. It never writes your token to its checkpoint.
 5. Keep the terminal open. When it says connected, use **/community preview** as the server owner. Review the attached change list and message text. To proceed, use **/community apply** and put the exact `REBUILD XXXXXXXX` phrase from that preview in the confirmation field within ten minutes.
 
+## Run on KataBump
+
+1. Install the bot in your Discord server and set its permissions as described above. Keep just one copy of the bot running.
+2. In an empty [KataBump server console](https://docs.katabump.com/faq/#can-i-use-git), run `git clone https://github.com/Zymart/CommunityBot.git .` including the final dot.
+3. In **Startup**, select Python 3.11 or newer and set **PY FILE** to `CommunityBot.py`. Keep `requirements.txt` at the server root so [KataBump can install dependencies](https://docs.katabump.com/guides/python/).
+4. Use the host's file manager to create a [private .env file](https://docs.katabump.com/launch-your-bot/environment-variables/) next to `CommunityBot.py`. Replace both placeholders. Keep this file off GitHub.
+
+```dotenv
+DISCORD_GUILD_ID=your_numeric_server_id
+DISCORD_TOKEN=your_bot_token
+```
+
+5. Start or restart the server. Once connected, use `/community preview` in Discord. Process environment variables take priority over the file.
+
+The bot spaces setup requests by at least 0.30 seconds to leave room for other traffic under [KataBump's account limit](https://docs.katabump.com/faq/#api-rate-limits). Discord's own rate limits still apply.
+
 ## Commands
 
 | Owner command | What it does |

@@ -19,7 +19,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.bot = SimpleNamespace(target=discord.Object(id=100), http=FakeDiscord(),
+        self.bot = SimpleNamespace(target=discord.Object(id=100), http=FakeDiscord(), rebuild_interval=0,
                                    user=SimpleNamespace(id=701))
         self.commands = Community(self.bot, self.root)
         self.owner = self.interaction()

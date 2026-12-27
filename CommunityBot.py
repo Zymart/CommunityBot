@@ -155,7 +155,7 @@ class Community(app_commands.Group, name="community", description="Set up a gene
         job = {**job, "state": "running", "detail": "Starting"}
         self.save(job)
         self.job = job
-        self.worker = Rebuild(self.bot.http, job, self.save)
+        self.worker = Rebuild(self.bot.http, job, self.save, interval=self.bot.rebuild_interval)
         self.task = asyncio.create_task(self.execute(), name="CommunityBot setup")
 
     async def execute(self):
@@ -223,6 +223,9 @@ class Community(app_commands.Group, name="community", description="Set up a gene
 
 
 class CommunityBot(discord.Client):
+    # Leave headroom under KataBump's shared account limit for slash commands.
+    rebuild_interval = 0.30
+
     def __init__(self, guild_id, data_dir):
         super().__init__(intents=discord.Intents(guilds=True),
                          allowed_mentions=discord.AllowedMentions.none())
@@ -266,6 +269,26 @@ def demo():
     print("Demo complete. No Discord connection or changes.")
 
 
+def credentials(env_file, *, interactive):
+    """Process variables take priority over KataBump's private root .env file."""
+    values = {}
+    if env_file.is_file():
+        from dotenv import dotenv_values
+
+        values = dotenv_values(env_file, encoding="utf-8-sig", interpolate=False)
+    gid = (os.getenv("DISCORD_GUILD_ID") or values.get("DISCORD_GUILD_ID") or "").strip()
+    token = (os.getenv("DISCORD_TOKEN") or values.get("DISCORD_TOKEN") or "").strip()
+    if interactive and not env_file.is_file():
+        gid = gid or input("Discord server ID: ").strip()
+    if not gid.isascii() or not gid.isdecimal() or not 16 <= len(gid) <= 20:
+        raise ValueError("Set DISCORD_GUILD_ID to the numeric server ID in .env or the environment.")
+    if not token and interactive and not env_file.is_file():
+        token = getpass.getpass("Discord bot token (hidden): ").strip()
+    if not token:
+        raise ValueError("Set DISCORD_TOKEN in the private .env file or the environment.")
+    return int(gid), token
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="Preview an example server offline")
@@ -275,14 +298,12 @@ def main():
         return 0
     print("CommunityBot  |  Discord community setup\n"
           "Keep your bot token private. Nothing is rebuilt until the server owner confirms in Discord.")
-    gid = os.getenv("DISCORD_GUILD_ID") or input("Discord server ID: ").strip()
-    if not gid.isascii() or not gid.isdecimal() or not 16 <= len(gid) <= 20:
-        parser.error("Enter the numeric server ID from Discord's Copy Server ID.")
-    token = os.getenv("DISCORD_TOKEN") or getpass.getpass("Discord bot token (hidden): ").strip()
-    if not token:
-        parser.error("A Discord bot token is required.")
+    try:
+        gid, token = credentials(Path(__file__).with_name(".env"), interactive=sys.stdin.isatty())
+    except ValueError as error:
+        parser.error(str(error))
     root = Path(os.getenv("LOCALAPPDATA") or os.getenv("XDG_STATE_HOME") or Path.home() / ".local" / "state")
-    bot = CommunityBot(int(gid), root / "CommunityBot")
+    bot = CommunityBot(gid, root / "CommunityBot")
     try:
         bot.run(token, log_handler=None, reconnect=True)
     except discord.LoginFailure:

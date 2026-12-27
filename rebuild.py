@@ -1,5 +1,6 @@
 """Sequential Discord writes. The only deletion targets come from the approved snapshot."""
 
+import asyncio
 import logging
 
 import discord
@@ -50,7 +51,8 @@ def settings(plan, guild, created):
 
 
 class Rebuild:
-    def __init__(self, http, job, save):
+    def __init__(self, http, job, save, *, interval=0):
+        self.interval = interval
         self.http = http
         self.job = job
         self.save = save
@@ -66,6 +68,8 @@ class Rebuild:
 
     async def request(self, method, *args, **kwargs):
         async def call():
+            if self.interval:
+                await asyncio.sleep(self.interval)
             if self.pause_requested:
                 raise StopSetup("Paused by owner.")
             return await method(*args, **kwargs)

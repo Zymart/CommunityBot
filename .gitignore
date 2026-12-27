@@ -18,3 +18,4 @@ state/
 .idea/
 .DS_Store
 Thumbs.db
+.communitybot-deps/

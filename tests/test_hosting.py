@@ -27,6 +27,21 @@ class HostingTests(unittest.TestCase):
         self.env.write_text(f"DISCORD_TOKEN=sample\nDISCORD_GUILD_ID={self.gid}\n")
         self.assertEqual(credentials(self.env, interactive=False), (int(self.gid), "override"))
 
+    @patch.dict(os.environ, {"BOT_TOKEN": "host-token"}, clear=True)
+    def test_bothosting_variables_without_a_file(self):
+        os.environ["DISCORD_GUILD_ID"] = self.gid
+        self.assertEqual(credentials(self.env, interactive=False), (int(self.gid), "host-token"))
+
+    @patch.dict(os.environ, {"BOT_TOKEN": "host-token", "DISCORD_TOKEN": " "}, clear=True)
+    def test_host_token_overrides_old_file_and_blank_alias(self):
+        self.env.write_text(f"DISCORD_TOKEN=old\nDISCORD_GUILD_ID={self.gid}\n")
+        self.assertEqual(credentials(self.env, interactive=False), (int(self.gid), "host-token"))
+
+    @patch.dict(os.environ, {"BOT_TOKEN": "alt", "DISCORD_TOKEN": "original"}, clear=True)
+    def test_existing_explicit_discord_token_keeps_precedence(self):
+        os.environ["DISCORD_GUILD_ID"] = self.gid
+        self.assertEqual(credentials(self.env, interactive=False), (int(self.gid), "original"))
+
     @patch.dict(os.environ, {}, clear=True)
     def test_missing_variables_give_a_clear_error_without_prompting(self):
         with self.assertRaisesRegex(ValueError, "DISCORD_GUILD_ID"):

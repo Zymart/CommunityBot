@@ -1,4 +1,4 @@
-"""Optional KataBump entry point. Keep the original bot in CommunityBot.py."""
+"""Shared launcher for main.py and hosts configured to start app.py."""
 
 import hashlib
 import os
@@ -37,6 +37,8 @@ def main():
     cache = ROOT / ".communitybot-deps" / f"{sys.implementation.cache_tag}-{sysconfig.get_platform()}-{tag}"
     env = os.environ.copy()
     env.pop("DISCORD_TOKEN", None)
+    env.pop("BOT_TOKEN", None)
+    env.pop("GIT_TOKEN", None)
     env.pop("DISCORD_GUILD_ID", None)
     if not ready(cache, env):
         print("Installing CommunityBot dependencies in the bot folder...", flush=True)

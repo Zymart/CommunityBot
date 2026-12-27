@@ -229,7 +229,7 @@ class Community(app_commands.Group, name="community", description="Set up a gene
 
 
 class CommunityBot(discord.Client):
-    # Leave headroom under KataBump's shared account limit for slash commands.
+    # Leave headroom for slash commands on shared hosting.
     rebuild_interval = 0.30
 
     def __init__(self, guild_id, data_dir):
@@ -277,14 +277,16 @@ def demo():
 
 
 def credentials(env_file, *, interactive):
-    """Process variables take priority over KataBump's private root .env file."""
+    """Host variables take priority over the local .env file."""
     values = {}
     if env_file.is_file():
         from dotenv import dotenv_values
 
         values = dotenv_values(env_file, encoding="utf-8-sig", interpolate=False)
     gid = (os.getenv("DISCORD_GUILD_ID") or values.get("DISCORD_GUILD_ID") or "").strip()
-    token = (os.getenv("DISCORD_TOKEN") or values.get("DISCORD_TOKEN") or "").strip()
+    token = next((value.strip() for source in (os.environ, values)
+                  for name in ("DISCORD_TOKEN", "BOT_TOKEN")
+                  if (value := source.get(name)) and value.strip()), "")
     if interactive and not env_file.is_file():
         gid = gid or input("Discord server ID: ").strip()
     if not gid.isascii() or not gid.isdecimal() or not 16 <= len(gid) <= 20:
@@ -292,7 +294,7 @@ def credentials(env_file, *, interactive):
     if not token and interactive and not env_file.is_file():
         token = getpass.getpass("Discord bot token (hidden): ").strip()
     if not token:
-        raise ValueError("Set DISCORD_TOKEN in the private .env file or the environment.")
+        raise ValueError("Set BOT_TOKEN or DISCORD_TOKEN as a private variable on your host or in .env.")
     return int(gid), token
 
 

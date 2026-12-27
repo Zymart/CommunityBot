@@ -4,6 +4,28 @@ A Python Discord bot that sets up a general-purpose community in one server. The
 
 **Replacing channels permanently deletes their history.** The bot saves a change list and progress, with no message or attachment backup. Run the offline demo or try it in a test server first.
 
+## Deploy from GitHub
+
+Use a Python 3.11+ Discord bot deployment. Stop the old copy on KataBump before starting the same bot on a new host. Finish or pause any active job first. The private progress files stay on the previous host, so a fresh clone cannot resume those jobs on its own.
+
+| Setting | Value |
+| --- | --- |
+| Public repository | `https://github.com/Zymart/CommunityBot.git` |
+| Branch | `main` |
+| Entry file | `main.py` |
+| Start command, if required | `python main.py` |
+| Dependencies | `requirements.txt` in the repository root |
+| Private token variable | `BOT_TOKEN` or `DISCORD_TOKEN` |
+| Server variable | `DISCORD_GUILD_ID` set to your numeric Discord server ID |
+
+**Bot-Hosting.net** · [Open the prefilled GitHub deployment](https://bot-hosting.net/deploy?source=github&repo=Zymart/CommunityBot&branch=main&name=CommunityBot). Select Python, keep the default start command and verify the entry file is `main.py`. In [Environment](https://bot-hosting.net/docs/deployments/environment-variables), add the two variables above and mark the token **Secret**. For an existing deployment use [GitHub → Pull now](https://bot-hosting.net/docs/guides/clone-a-github-repository).
+
+**Bothosting.dev** · Choose a Discord bot with the discord.py profile. In Variables, set `BOT_TOKEN`, `DISCORD_GUILD_ID` and `MAIN_FILE=main.py`. Follow the [GitHub deployment guide](https://bothosting.dev/hosting/docs/github-push-deployments/) to connect `Zymart/CommunityBot` on branch `main` in Deploy. For manual setup use `GIT_REPO=https://github.com/Zymart/CommunityBot.git`, `GIT_BRANCH=main` and `AUTO_UPDATE=1` to fetch changes on restart.
+
+Set just one token variable. Host variables override the private local file. If both token variables are set in the same place, `DISCORD_TOKEN` takes priority. You can leave `.env` off the server when using host variables. Keep credentials off GitHub.
+
+Start the deployment and wait for **Connected as** in the console. Try `/community preview` in the configured server as its owner or an administrator. Starting the bot alone never runs the rebuild.
+
 ## What gets created
 
 | Category | Channels | Access |
@@ -18,7 +40,7 @@ The bot posts a welcome guide with working channel links, community rules and an
 
 ## Run it
 
-Use Python 3.11 or newer. From this folder run the following commands to install the dependency and see an example without connecting to Discord.
+Use Python 3.11 or newer. From this folder run the following commands to install the dependencies and see an example without connecting to Discord.
 
 ```powershell
 python -m pip install -r requirements.txt

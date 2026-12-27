@@ -7,7 +7,7 @@ import discord
 from discord.http import handle_message_parameters
 
 from limits import with_limits
-from plan import StopSetup, channel_info, inspect_roles, overwrites
+from plan import StopSetup, channel_info, inspect_roles, overwrites, require_admin
 
 log = logging.getLogger("communitybot")
 
@@ -59,8 +59,15 @@ class Rebuild:
         self.plan = job["plan"]
         self.gid = self.plan["guild"]
         self.created = job["created"]
-        self.reason = f'CommunityBot {self.plan["code"]} approved by server owner {self.plan["owner"]}'
-        self.pause_requested = False
+        # Checkpoints from the owner-only version have no separate requester.
+        approver = self.plan.get("requester", self.plan["owner"])
+        self.operator = job.get("operator", approver)
+        title = "server owner" if approver == self.plan["owner"] else "administrator"
+        self.approval = f'CommunityBot {self.plan["code"]} approved by {title} {approver}'
+        self.reason = self.approval
+        if self.operator != approver:
+            self.reason += f" | resumed by {self.operator}"
+        self.pause_requested_by = None
 
     def step(self, detail):
         self.job["detail"] = detail
@@ -70,8 +77,8 @@ class Rebuild:
         async def call():
             if self.interval:
                 await asyncio.sleep(self.interval)
-            if self.pause_requested:
-                raise StopSetup("Paused by owner.")
+            if self.pause_requested_by:
+                raise StopSetup(f"Paused by {self.pause_requested_by}.")
             return await method(*args, **kwargs)
 
         def waiting(delay):
@@ -83,6 +90,9 @@ class Rebuild:
         g = await self.request(self.http.get_guild, self.gid, with_counts=False)
         if g["id"] != self.gid or g["owner_id"] != self.plan["owner"]:
             raise StopSetup("Server ownership changed. Discard this job.")
+        if self.operator != g["owner_id"]:
+            member = await self.request(self.http.get_member, self.gid, self.operator)
+            require_admin(g, member)
         if (self.plan["was_community"] and "COMMUNITY" not in g["features"]
                 or not self.plan["community"] and "COMMUNITY" in g["features"]):
             raise StopSetup("Community settings changed after preview. Review them before continuing.")
@@ -120,7 +130,8 @@ class Rebuild:
         audit = await self.request(self.http.get_audit_logs, self.gid,
                                    user_id=self.plan["bot"], action_type=10)
         found = {e["target_id"] for e in audit["audit_log_entries"]
-                 if e.get("reason") == self.reason and e.get("target_id") in candidates}
+                 if (e.get("reason") or "").partition(" | resumed by ")[0] == self.approval
+                 and e.get("target_id") in candidates}
         if len(found) != 1 or not matches(channels[next(iter(found))], spec, parent, rules):
             raise StopSetup(f'Unclear who created "{spec["name"]}". Check the audit log before resuming.')
         return found.pop()
@@ -213,7 +224,7 @@ class Rebuild:
             self.save(self.job)
 
     async def run(self):
-        self.step("Checking server, ownership, role hierarchy and channels")
+        self.step("Checking server, permissions, role hierarchy and channels")
         guild = await self.get_guild()
         await self.roles(guild)
         channels = await self.get_channels()

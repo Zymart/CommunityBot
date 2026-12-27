@@ -1,6 +1,6 @@
 # CommunityBot
 
-A Python Discord bot that sets up a general-purpose community in one server. The server owner reviews a private plan and confirms it before the bot changes any channels, roles or server settings.
+A Python Discord bot that sets up a general-purpose community in one server. The server owner or any member with Discord's **Administrator** permission can review and approve a setup. A role's name alone gives no access.
 
 **Replacing channels permanently deletes their history.** The bot saves a change list and progress, with no message or attachment backup. Run the offline demo or try it in a test server first.
 
@@ -29,7 +29,7 @@ python CommunityBot.py --demo
 2. Set the permissions below. In **Server Settings → Roles**, place the bot above the roles it should rename.
 3. Enable Developer Mode under Discord's advanced settings. Right-click your server and copy its ID. Keep the bot token from the Developer Portal's **Bot** page private.
 4. Double-click **Run CommunityBot.cmd** on Windows or run `python CommunityBot.py`. Enter the server ID and paste the bot token at the hidden local prompt. The bot also accepts `DISCORD_GUILD_ID` and `DISCORD_TOKEN` from the process environment. It never writes your token to its checkpoint.
-5. Keep the terminal open. When it says connected, use **/community preview** as the server owner. Review the attached change list and message text. To proceed, use **/community apply** and put the exact `REBUILD XXXXXXXX` phrase from that preview in the confirmation field within ten minutes.
+5. Keep the terminal open. When it says connected, use **/community preview** as the server owner or an administrator. Review the attached change list and message text. To proceed, use **/community apply** and put the exact `REBUILD XXXXXXXX` phrase from your own preview in the confirmation field within ten minutes.
 
 ## Run on KataBump
 
@@ -51,14 +51,16 @@ The bot spaces setup requests by at least 0.30 seconds to leave room for other t
 
 ## Commands
 
-| Owner command | What it does |
+Only the person who requested a preview can confirm it. Starting a setup clears all other previews. The owner or any current administrator can check progress, pause, resume or abandon a paused job. The bot records the original approver and any different resuming operator in its audit reasons. A change of server ownership invalidates the job.
+
+| Owner or administrator command | What it does |
 | --- | --- |
-| `/community preview` | Generates a fresh private plan. A new preview invalidates the previous phrase. |
+| `/community preview` | Generates a fresh private plan and replaces your previous phrase. |
 | `/community apply` | Starts the approved job in the background. A second copy cannot start in the same process. |
 | `/community status` | Shows the current step, progress counts or reason for a pause. Works from a new channel after the original is gone. |
 | `/community pause` | Stops before the next request. A request already waiting on Discord can finish. |
 | `/community resume` | Continues a paused or interrupted job after rechecking its targets. |
-| `/community discard` | Drops a preview or abandons a paused job. Completed changes remain. |
+| `/community discard` | Drops your preview or abandons a paused job. Completed changes remain. |
 
 ### Preview options
 

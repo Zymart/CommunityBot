@@ -1,4 +1,4 @@
-"""An owner-controlled community builder for one Discord server."""
+"""Community setup for the owner and administrators of one Discord server."""
 
 import argparse
 import asyncio
@@ -15,7 +15,7 @@ import discord
 from discord import app_commands
 
 from limits import with_limits
-from plan import StopSetup, confirm, make_plan, report
+from plan import StopSetup, confirm, make_plan, report, require_admin
 from rebuild import Rebuild, new_job
 
 log = logging.getLogger("communitybot")
@@ -69,10 +69,10 @@ def summary(job):
 
 class Community(app_commands.Group, name="community", description="Set up a general-purpose community"):
     def __init__(self, bot, folder):
-        super().__init__(guild_only=True, default_permissions=discord.Permissions(manage_guild=True))
+        super().__init__(guild_only=True, default_permissions=discord.Permissions(administrator=True))
         self.bot = bot
         self.path = folder / "current.json"
-        self.preview_plan = None
+        self.previews = {}
         self.job = None
         self.task = None
         self.worker = None
@@ -92,14 +92,18 @@ class Community(app_commands.Group, name="community", description="Set up a gene
 
     async def interaction_check(self, interaction: discord.Interaction):
         if (interaction.guild_id != self.bot.target.id or not interaction.guild
-                or interaction.user.id != interaction.guild.owner_id):
-            await interaction.response.send_message("Only this server's owner can do that.", ephemeral=True)
+                or (interaction.user.id != interaction.guild.owner_id
+                    and not interaction.permissions.administrator)):
+            await interaction.response.send_message(
+                "Only the server owner or a member with Administrator permission can do that.",
+                ephemeral=True,
+            )
             return False
         return True
 
     async def on_error(self, interaction, error):
         if isinstance(error, app_commands.CheckFailure) and interaction.response.is_done():
-            return  # The owner check already replied.
+            return  # The permission check already replied.
         cause = getattr(error, "original", error)
         if not isinstance(cause, (StopSetup, discord.HTTPException)):
             log.error("Command failed", exc_info=cause)
@@ -119,17 +123,19 @@ class Community(app_commands.Group, name="community", description="Set up a gene
         if self.active() or self.reviewing:
             raise StopSetup("A setup or preview is pending. Check /community status.")
         self.reviewing = True
-        self.preview_plan = None
+        self.previews.pop(interaction.user.id, None)
         try:
             await interaction.response.defer(ephemeral=True, thinking=True)
             http = self.bot.http
             gid = self.bot.target.id
             guild = await with_limits(lambda: http.get_guild(gid, with_counts=False))
             if guild["owner_id"] != str(interaction.user.id):
-                raise StopSetup("Only the current server owner can review this plan.")
+                member = await with_limits(lambda: http.get_member(gid, interaction.user.id))
+                require_admin(guild, member)
             me = await with_limits(lambda: http.get_member(gid, self.bot.user.id))
             channels = await with_limits(lambda: http.get_all_guild_channels(gid))
-            p = make_plan(guild, me, channels, self.bot.user.id, delete_old=delete_old,
+            p = make_plan(guild, me, channels, self.bot.user.id, requester_id=interaction.user.id,
+                          delete_old=delete_old,
                           enable_community=enable_community, staff=str(staff.id) if staff else None)
             warning = (f'**Permanently delete {len(p["original"])} old channels and categories** '
                        "including their messages and threads. This cannot be undone."
@@ -145,7 +151,7 @@ class Community(app_commands.Group, name="community", description="Set up a gene
             )
             attachment = discord.File(io.BytesIO(report(p).encode("utf-8")), filename="CommunityBot-plan.txt")
             await interaction.followup.send(text, file=attachment, ephemeral=True)
-            self.preview_plan = p
+            self.previews[interaction.user.id] = p
         finally:
             self.reviewing = False
 
@@ -173,11 +179,11 @@ class Community(app_commands.Group, name="community", description="Set up a gene
     async def apply(self, interaction: discord.Interaction, confirmation: str):
         if self.active() or self.reviewing:
             raise StopSetup("A setup or preview is pending. Check /community status.")
-        p = self.preview_plan
+        p = self.previews.get(interaction.user.id)
         confirm(p, confirmation, interaction.guild_id, interaction.user.id)
         save_json(self.path.with_name(f'plan-{p["timestamp"]}-{p["code"]}.json'), p)
         self.start(new_job(p))
-        self.preview_plan = None
+        self.previews.clear()  # Starting a setup invalidates every other preview of the old layout.
         await interaction.response.send_message(
             "Setup started. Use /community status from any available channel, or /community pause.",
             ephemeral=True,
@@ -186,15 +192,15 @@ class Community(app_commands.Group, name="community", description="Set up a gene
     @app_commands.command(description="See setup progress, including any paused step.")
     async def status(self, interaction: discord.Interaction):
         text = summary(self.job)
-        if self.preview_plan:
-            text += "\nA preview is awaiting confirmation. Run /community preview to replace it."
+        if interaction.user.id in self.previews:
+            text += "\nYou have a preview. Run /community preview to replace it."
         await interaction.response.send_message(text, ephemeral=True)
 
     @app_commands.command(description="Pause after the current Discord request finishes.")
     async def pause(self, interaction: discord.Interaction):
         if not self.task or self.task.done():
             raise StopSetup("No setup is running.")
-        self.worker.pause_requested = True
+        self.worker.pause_requested_by = interaction.user.id
         await interaction.response.send_message(
             "Pause requested. A rate-limited request may finish first. Check /community status.",
             ephemeral=True,
@@ -206,20 +212,20 @@ class Community(app_commands.Group, name="community", description="Set up a gene
             raise StopSetup("No paused setup to resume.")
         p = self.job["plan"]
         if (p["guild"], p["owner"], p["bot"]) != (
-                str(interaction.guild_id), str(interaction.user.id), str(self.bot.user.id)):
+                str(interaction.guild_id), str(interaction.guild.owner_id), str(self.bot.user.id)):
             raise StopSetup("The saved setup belongs to a different server, owner or bot.")
-        self.start(self.job)
+        self.start({**self.job, "operator": str(interaction.user.id)})
         await interaction.response.send_message("Resuming. Check /community status.", ephemeral=True)
 
     @app_commands.command(description="Forget a preview or abandon a paused job. Changes already made will stay.")
     async def discard(self, interaction: discord.Interaction):
         if self.reviewing or (self.task and not self.task.done()):
             raise StopSetup("Wait for the preview, or pause the job first.")
-        self.preview_plan = None
+        self.previews.pop(interaction.user.id, None)
         if self.active():
-            self.job.update(state="abandoned", detail="Stopped by owner. Completed changes remain.")
+            self.job.update(state="abandoned", detail=f"Stopped by {interaction.user.id}. Completed changes remain.")
             self.save(self.job)
-        await interaction.response.send_message("No pending setup. Existing changes remain.", ephemeral=True)
+        await interaction.response.send_message("Discarded. Existing changes remain.", ephemeral=True)
 
 
 class CommunityBot(discord.Client):
@@ -245,7 +251,8 @@ class CommunityBot(discord.Client):
             raise
 
     async def on_ready(self):
-        log.info("Connected as %s. Server %s. The owner can use /community preview.", self.user, self.target.id)
+        log.info("Connected as %s. Server %s. Owner and admins can use /community preview.",
+                 self.user, self.target.id)
 
     async def close(self):
         if hasattr(self, "tree"):
@@ -297,7 +304,7 @@ def main():
         demo()
         return 0
     print("CommunityBot  |  Discord community setup\n"
-          "Keep your bot token private. Nothing is rebuilt until the server owner confirms in Discord.")
+          "Keep your bot token private. Setup requires owner or administrator confirmation in Discord.")
     try:
         gid, token = credentials(Path(__file__).with_name(".env"), interactive=sys.stdin.isatty())
     except ValueError as error:

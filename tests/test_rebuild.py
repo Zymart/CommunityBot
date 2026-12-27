@@ -28,6 +28,8 @@ class FakeDiscord(HTTPClient):
             ],
         )
         self.member = {"roles": ["103"], "user": {"id": "701"}}
+        self.admin = {"roles": ["104"], "user": {"id": "702"}}
+        self.revoke_after_settings = False
         self.channels = {
             "200": dict(id="200", guild_id="100", type=4, name="Old"),
             "201": dict(id="201", guild_id="100", type=0, name="general", parent_id="200"),
@@ -50,6 +52,8 @@ class FakeDiscord(HTTPClient):
                 return self.guild
             case "GET", ["guilds", "100", "members", "701"]:
                 return self.member
+            case "GET", ["guilds", "100", "members", "702"]:
+                return self.admin
             case "GET", ["guilds", "100", "channels"]:
                 return list(self.channels.values())
             case "POST", ["guilds", "100", "channels"]:
@@ -72,6 +76,8 @@ class FakeDiscord(HTTPClient):
                 return role
             case "PATCH", ["guilds", "100"]:
                 self.guild.update(body)
+                if self.revoke_after_settings:
+                    self.admin["roles"].clear()
                 return self.guild
             case "GET", ["channels", cid]:
                 if cid not in self.channels:
@@ -138,6 +144,41 @@ class RebuildTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(old, {k: self.http.channels[k] for k in old})
         self.assertEqual(self.http.guild["system_channel_id"], "201")
         self.assertNotIn("COMMUNITY", self.http.guild["features"])
+
+    async def test_admin_can_rebuild_and_is_credited_in_the_audit_log(self):
+        self.start(requester_id=702)
+        self.assertEqual((self.plan["owner"], self.plan["requester"]), ("700", "702"))
+        self.assertEqual((await self.resume())["state"], "done")
+        self.assertEqual(self.http.deleted, ["201", "202", "200"])
+        self.assertTrue(self.http.audit)
+        for entry in self.http.audit:
+            self.assertRegex(entry["reason"], r"\b702\b")
+
+    async def test_admin_role_removed_after_settings_stops_deletion(self):
+        self.start(requester_id=702)
+        self.http.revoke_after_settings = True
+        with self.assertRaises(StopSetup):
+            await self.resume()
+        self.assertIn("COMMUNITY", self.http.guild["features"])
+        self.assertFalse(self.http.deleted)
+
+    async def test_resuming_operator_must_still_be_an_administrator(self):
+        job = json.loads(self.saved)  # The server owner originally approved this job.
+        job["operator"] = "702"
+        self.save(job)
+        self.http.guild["roles"][-1]["permissions"] = "32"  # Manage Server only
+        with self.assertRaises(StopSetup):
+            await self.resume()
+        self.assertFalse(self.http.audit)
+        self.assertFalse(self.http.deleted)
+
+    async def test_owner_transfer_invalidates_an_administrators_plan(self):
+        self.start(requester_id=702)
+        self.http.guild["owner_id"] = "703"
+        with self.assertRaises(StopSetup):
+            await self.resume()
+        self.assertFalse(self.http.audit)
+        self.assertFalse(self.http.deleted)
 
     async def test_lost_responses_resume_without_duplicate_writes(self):
         h = self.http

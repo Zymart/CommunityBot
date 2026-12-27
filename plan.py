@@ -21,13 +21,24 @@ def rank(role):
     return role["position"], -int(role["id"])
 
 
-def inspect_roles(guild, member, enable, staff, *, delete_old=False):
-    roles = guild["roles"]
+def member_access(guild, member):
+    """Resolve server-wide permissions from current Discord role IDs and flags."""
     assigned = set(member["roles"]) | {guild["id"]}
-    mine = [r for r in roles if r["id"] in assigned]
+    mine = [r for r in guild["roles"] if r["id"] in assigned]
     perms = discord.Permissions.none()
     for r in mine:
         perms.value |= int(r["permissions"])
+    return mine, perms
+
+
+def require_admin(guild, member):
+    if not member_access(guild, member)[1].administrator:
+        raise StopSetup("The person running setup needs the Administrator permission.")
+
+
+def inspect_roles(guild, member, enable, staff, *, delete_old=False):
+    roles = guild["roles"]
+    mine, perms = member_access(guild, member)
     if not perms.administrator:
         if enable and "COMMUNITY" not in guild["features"]:
             raise StopSetup("Enabling Discord Community requires Administrator. "
@@ -71,7 +82,8 @@ def overwrites(plan, access):
     return rules
 
 
-def make_plan(guild, member, channels, bot_id, *, delete_old=True, enable_community=True, staff=None):
+def make_plan(guild, member, channels, bot_id, *, requester_id=None, delete_old=True,
+              enable_community=True, staff=None):
     community = enable_community or "COMMUNITY" in guild["features"]
     editable = inspect_roles(guild, member, community, staff, delete_old=delete_old)
     renames = []
@@ -89,6 +101,7 @@ def make_plan(guild, member, channels, bot_id, *, delete_old=True, enable_commun
         raise StopSetup(f"Make room for {len(layout)} new channels and categories before rebuilding.")
     return dict(
         guild=guild["id"], server=guild["name"], owner=guild["owner_id"], bot=str(bot_id),
+        requester=str(requester_id) if requester_id is not None else guild["owner_id"],
         staff=staff, community=community, was_community="COMMUNITY" in guild["features"],
         delete_old=delete_old, original=[channel_info(c) for c in channels],
         renames=renames, layout=layout, posts=welcome_posts.copy(),
@@ -96,9 +109,9 @@ def make_plan(guild, member, channels, bot_id, *, delete_old=True, enable_commun
     )
 
 
-def confirm(plan, phrase, guild_id, owner_id):
-    if not plan or plan["guild"] != str(guild_id) or plan["owner"] != str(owner_id):
-        raise StopSetup("Run /community preview first.")
+def confirm(plan, phrase, guild_id, requester_id):
+    if not plan or plan["guild"] != str(guild_id) or plan["requester"] != str(requester_id):
+        raise StopSetup("Run /community preview first. Only you can confirm your own preview.")
     if time.time() - plan["timestamp"] > 600:
         raise StopSetup("Preview expired. Run /community preview again.")
     if phrase.strip() != "REBUILD " + plan["code"]:
@@ -108,7 +121,7 @@ def confirm(plan, phrase, guild_id, owner_id):
 def report(plan):
     lines = [
         f'CommunityBot  |  {plan["server"]}  ({plan["guild"]})',
-        "Only the server owner can approve this plan.",
+        "Only the owner or administrator who requested this preview can approve it.",
         "",
         "CREATE FIRST",
     ]
